@@ -27,7 +27,7 @@ from agent_framework.exceptions import ContentError
 from agent_framework_hosting import AgentRunArgs
 from google.protobuf.json_format import MessageToDict, ParseDict
 from google.protobuf.struct_pb2 import Value
-from pydantic import TypeAdapter
+from pydantic import RootModel, TypeAdapter
 from pydantic.errors import PydanticSchemaGenerationError
 
 from ._feature_usage import FeatureIndex
@@ -441,7 +441,16 @@ def a2a_from_workflow_run(
         )
 
     parts: list[Part] = []
+    normalized_modes = _normalized_modes(output_modes) if output_modes is not None else None
     for output in result.get_outputs():
+        if isinstance(output, RootModel):
+            output = cast("RootModel[object]", output)
+            root = output.root
+            if isinstance(root, (str, bytes)):
+                mode = _TEXT_MODE if isinstance(root, str) else _BINARY_MODE
+                if normalized_modes is None or _mode_allowed(mode, normalized_modes):
+                    output = root
+
         if isinstance(output, (AgentResponse, Message, AgentResponseUpdate)):
             parts.extend(
                 a2a_from_run(
@@ -455,7 +464,6 @@ def a2a_from_workflow_run(
             parts.append(Part(raw=output, media_type=_BINARY_MODE))
         else:
             data = TypeAdapter(object).dump_python(output, mode="json", serialize_as_any=True)
-            normalized_modes = _normalized_modes(output_modes) if output_modes is not None else None
             if (
                 normalized_modes is not None
                 and _mode_allowed(_TEXT_MODE, normalized_modes)

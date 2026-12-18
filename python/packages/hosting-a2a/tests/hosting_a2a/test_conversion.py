@@ -17,7 +17,8 @@ from agent_framework import (
 )
 from agent_framework.security import ContentLabel, IntegrityLabel, LabelTrackingFunctionMiddleware
 from google.protobuf.json_format import MessageToDict, ParseDict
-from pytest import raises
+from pydantic import RootModel
+from pytest import mark, raises
 
 from agent_framework_hosting_a2a import (
     a2a_from_run,
@@ -378,6 +379,22 @@ def test_a2a_from_workflow_run_converts_public_outputs() -> None:
     assert parts[1].media_type == "application/octet-stream"
     assert MessageToDict(parts[2].data) == {"count": 2.0}
     assert parts[3].text == "from agent"
+
+
+@mark.parametrize("payload", [b"abc", b"\xff"])
+def test_workflow_binary_root_model_preserves_bytes(payload: bytes) -> None:
+    result = WorkflowRunResult([WorkflowEvent("output", RootModel[bytes](payload), executor_id="binary")])
+
+    parts = a2a_from_workflow_run(result, output_modes=["application/octet-stream"])
+
+    assert parts[0].raw == payload
+
+
+def test_workflow_string_root_model_respects_output_mode() -> None:
+    result = WorkflowRunResult([WorkflowEvent("output", RootModel[str]("hello"), executor_id="text")])
+
+    assert a2a_from_workflow_run(result, output_modes=["text"])[0].text == "hello"
+    assert a2a_from_workflow_run(result, output_modes=["application/json"])[0].data.string_value == "hello"
 
 
 def test_a2a_from_workflow_run_serializes_structured_output_for_text_mode() -> None:

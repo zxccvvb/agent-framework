@@ -17,7 +17,7 @@ from agent_framework import (
 )
 from agent_framework.security import ContentLabel, IntegrityLabel, LabelTrackingFunctionMiddleware
 from google.protobuf.json_format import MessageToDict, ParseDict
-from pydantic import RootModel
+from pydantic import RootModel, field_serializer, model_serializer
 from pytest import mark, raises
 
 from agent_framework_hosting_a2a import (
@@ -395,6 +395,28 @@ def test_workflow_string_root_model_respects_output_mode() -> None:
 
     assert a2a_from_workflow_run(result, output_modes=["text"])[0].text == "hello"
     assert a2a_from_workflow_run(result, output_modes=["application/json"])[0].data.string_value == "hello"
+
+
+def test_workflow_root_models_keep_custom_json_serializers() -> None:
+    class Summary(RootModel[str]):
+        @model_serializer(when_used="json")
+        def summarize(self) -> dict[str, int]:
+            return {"length": len(self.root)}
+
+    class Binary(RootModel[bytes]):
+        @field_serializer("root", when_used="json")
+        def encode(self, value: bytes) -> str:
+            return value.hex()
+
+    result = WorkflowRunResult([
+        WorkflowEvent("output", Summary("hello"), executor_id="summary"),
+        WorkflowEvent("output", Binary(b"\xff"), executor_id="binary"),
+    ])
+
+    parts = a2a_from_workflow_run(result)
+
+    assert MessageToDict(parts[0].data) == {"length": 5}
+    assert parts[1].data.string_value == "ff"
 
 
 def test_a2a_from_workflow_run_serializes_structured_output_for_text_mode() -> None:

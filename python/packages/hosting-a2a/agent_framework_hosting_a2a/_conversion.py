@@ -445,8 +445,16 @@ def a2a_from_workflow_run(
     for output in result.get_outputs():
         if isinstance(output, RootModel):
             output = cast("RootModel[object]", output)
+            # Unwrap only plain scalar schemas so model and field serializers still run.
+            schema = type(output).__pydantic_core_schema__
             root = output.root
-            if isinstance(root, (str, bytes)):
+            if (
+                schema["type"] == "model"
+                and "serialization" not in schema
+                and schema["schema"]["type"] in ("str", "bytes")
+                and "serialization" not in schema["schema"]
+                and isinstance(root, (str, bytes))
+            ):
                 mode = _TEXT_MODE if isinstance(root, str) else _BINARY_MODE
                 if normalized_modes is None or _mode_allowed(mode, normalized_modes):
                     output = root
